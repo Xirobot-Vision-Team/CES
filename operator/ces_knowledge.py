@@ -17,6 +17,16 @@ def source_path(path):
     return path
 def tracked_source(c,path,head):
     source_path(path)
+    if path in c.get('review',{}).get('encoding_overrides',{}):
+        from ces_code_review import read_blob, decode
+        raw=read_blob(c,head,path)
+        w.need(raw is not None,'KNOWLEDGE_SOURCE_NOT_TRACKED:'+path)
+        w.need(len(raw)<=4*1024*1024,'KNOWLEDGE_SOURCE_LIMIT')
+        content,_=decode(c,path,raw)
+        w.need(content is not None,'KNOWLEDGE_SOURCE_ENCODING_INVALID:'+path)
+        content=content.rstrip('\r\n')
+        w.need(0<len(content.encode('utf-8'))<=4*1024*1024,'KNOWLEDGE_SOURCE_LIMIT')
+        return content
     if subs.enabled(c):
         content=subs.text(c,head,path)
         w.need(0<len(content.encode("utf-8"))<=4*1024*1024,"KNOWLEDGE_SOURCE_LIMIT")
@@ -26,6 +36,29 @@ def tracked_source(c,path,head):
     content=w.git(c,"show",head+":"+path)
     w.need(0<len(content.encode("utf-8"))<=4*1024*1024,"KNOWLEDGE_SOURCE_LIMIT")
     return content
+
+def impact(c,base_ref):
+    w.need(base_ref and not base_ref.startswith('-'),'KNOWLEDGE_BASE_INVALID')
+    base=w.git(c,'rev-parse','--verify','--end-of-options',base_ref+'^{commit}')
+    head=w.git(c,'rev-parse','HEAD')
+    if subs.enabled(c):
+        changed=subs.changed(c,base,head)
+    else:
+        names=w.git(c,'diff','--name-only','-z','--no-renames',base,head,'--')
+        changed=sorted(path for path in names.split('\0') if path)
+    cumulative=inventory.load(cache(c),c['github']['repository_id'])
+    paths=set(changed)
+    affected=[]
+    for name,chapter in sorted(cumulative['chapters'].items()):
+        matches=sorted(paths.intersection(chapter['sources']))
+        if matches:
+            affected.append(dict(path=name,changed_sources=matches,binding_kind=chapter['binding_kind'],
+                                 snapshot_id=chapter['snapshot_id']))
+    w.need(w.git(c,'rev-parse','HEAD')==head,'KNOWLEDGE_HEAD_CHANGED')
+    return dict(status='knowledge_impact_ready',base=base,head=head,affected_chapters=affected,
+                changed_paths_without_known_source=sorted(paths-set(cumulative['sources'])),
+                warnings=cumulative['warnings'])
+
 def prepare(c,selected_sources=None):
     cfg=c.get("knowledge",{})
     selected=cfg.get("sources",["README.md"]) if selected_sources is None else selected_sources
@@ -170,14 +203,18 @@ def status(c):
     return dict(deployed=path.exists(),repository_document_root=str(d.root(c)/"knowledge"),cache=str(cache(c)),
                 current=w.load(path) if path.exists() else None,legacy_signed_store_separate=True)
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("command",choices=["prepare","publish","status"]);p.add_argument("--config",required=True);p.add_argument("--input");p.add_argument("--draft");p.add_argument("--sources-file",help="prepare only: UTF-8 JSON array of 1-64 tracked source paths for this batch; does not edit the profile");p.add_argument("--execute",action="store_true")
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("command",choices=["prepare","publish","status","impact"]);p.add_argument("--config",required=True);p.add_argument("--input");p.add_argument("--draft");p.add_argument("--sources-file",help="prepare only: UTF-8 JSON array of 1-64 tracked source paths for this batch; does not edit the profile");p.add_argument("--base",help="impact only: previous reviewed Git revision");p.add_argument("--execute",action="store_true")
     a=p.parse_args();c=w.config(a.config)
     selected=None
     if a.sources_file:
         w.need(a.command=="prepare","SOURCE_BATCH_ONLY_FOR_PREPARE")
         path=Path(a.sources_file);w.need(path.is_file() and path.stat().st_size<=65536,"KNOWLEDGE_SOURCE_BATCH_FILE_INVALID")
         selected=w.load(path);w.need(isinstance(selected,list),"KNOWLEDGE_SOURCES_INVALID")
-    result=prepare(c,selected) if a.command=="prepare" else status(c) if a.command=="status" else publish(c,a.input,a.draft,a.execute)
+    w.need(bool(a.base)==(a.command=='impact'),'KNOWLEDGE_IMPACT_REQUIRES_BASE')
+    if a.command=='impact':result=impact(c,a.base)
+    elif a.command=='prepare':result=prepare(c,selected)
+    elif a.command=='status':result=status(c)
+    else:result=publish(c,a.input,a.draft,a.execute)
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__":main()
 

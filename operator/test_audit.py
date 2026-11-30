@@ -88,8 +88,16 @@ class DailyAuditTests(unittest.TestCase):
         proof=dict(sha=SHA,reason='ces_generated_managed_documents',proof='verified_publication_receipt',paths=['docs/ces/a.md'])
         with patch.object(a,'classify',return_value=proof),patch('ces_tracking.for_report',return_value=None),patch.object(Client,'publish',side_effect=AssertionError('personal POST')):
             rows=r.daily_reports(self.c,self.run,Client(),{},True)
-        self.assertEqual(rows[0]['core']['recipient'],'_repository');self.assertEqual(rows[0]['core']['commits'],[])
-        self.assertIsNone(rows[0]['publication']);self.assertIn('有效提交：0',rows[0]['core']['markdown'])
+        self.assertEqual(rows,[])
+        delivery=a.w.load(self.run/'daily-report-records.json')
+        receipt=a.w.load(delivery['status_receipt'])
+        self.assertEqual(receipt['core']['excluded_maintenance_commits'],[dict(proof,subject='Update docs')])
+        self.assertFalse((Path(self.c['output_root'])/'reports/daily').exists())
+        with patch('ces_tracking.for_report',return_value=None):
+            day=date.fromisoformat(delivery['date'])
+            context=periods.load_inputs(self.c,'weekly',day)
+        self.assertNotIn(delivery['date'],context['missing_dates'])
+        self.assertEqual(context['daily_status_receipts'][0]['core_sha256'],receipt['core_sha256'])
 
 class PeriodAuditTests(unittest.TestCase):
     def setUp(self):

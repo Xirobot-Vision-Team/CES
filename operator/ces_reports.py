@@ -187,6 +187,39 @@ def attributed(c,run,client,execute):
     w.save(run/"attribution-results.json",outcomes)
     return result
 
+def record_daily_status(c, start, end, head, preflight, excluded, warnings, tracking):
+    status = dict(repository_id=c['github']['repository_id'], date=start.date().isoformat(),
+                  period_start=start.isoformat(), period_end=end.isoformat(), head=head,
+                  reason='no_effective_commits', preanalysis_build=preflight,
+                  issue_tracking=tracking, excluded_maintenance_commits=excluded,
+                  audit_filter_warnings=warnings)
+    checksum = digest(status)
+    path = Path(c['output_root'])/'report-receipts/daily'/status['date']/(checksum+'.json')
+    w.save(path, dict(schema='ces.daily_status_receipt.v1', core=status, core_sha256=checksum))
+    return str(path)
+
+
+def daily_status(c, cutoff=None):
+    import ces_lifecycle
+    import ces_tracking
+    now = datetime.now(w.offset(c))
+    end = datetime.fromisoformat(cutoff) if cutoff else now
+    if cutoff:
+        w.need(end.tzinfo is not None,'DAILY_CUTOFF_REQUIRES_OFFSET')
+        w.need(end <= now, 'DAILY_CUTOFF_IN_FUTURE')
+        end=end.astimezone(now.tzinfo)
+    start = end.replace(hour=0,minute=0,second=0,microsecond=0)
+    head = w.git(c,'rev-parse','HEAD')
+    preflight = ces_lifecycle.resume_preflight(c) if c.get('execution_policy',{}).get('build_before_analysis') else None
+    commits,excluded,warnings = w.activity(c,start,end,True)
+    w.need(w.git(c,'rev-parse','HEAD') == head and (not preflight or preflight['build']['head'] == head),
+           'DAILY_SOURCE_CHANGED')
+    if commits:
+        return dict(status='effective_commits_require_review', effective_commits=commits)
+    path = record_daily_status(c,start,end,head,preflight,excluded,warnings,ces_tracking.for_report(c))
+    return dict(status='daily_status_recorded',path=path)
+
+
 def daily_reports(c,run,client,origins,execute):
     import ces_tracking
     import ces_audit
@@ -204,7 +237,13 @@ def daily_reports(c,run,client,origins,execute):
     kept,excluded,audit_warnings=ces_audit.filter_commits(c,data['commits'])
     excluded_by_sha={x['sha']:x for x in data.get('excluded_maintenance_commits',[])}
     excluded_by_sha.update({x['sha']:x for x in excluded});excluded=sorted(excluded_by_sha.values(),key=lambda x:x['sha'])
-    if kept:functional=ces_code_review.for_run(c,run)
+    if not kept:
+        receipt_path = record_daily_status(c, datetime.fromisoformat(data['start']), datetime.fromisoformat(data['end']),
+                                           info['head'], preflight, excluded, audit_warnings, tracking)
+        w.save(run/'daily-report-records.json', dict(date=day,records=[],unmapped_commits=[],status_receipt=receipt_path))
+        (run/'日报-收件人.md').write_text('# 日报投递记录\n\n无有效提交。已保留仓库运行回执。\n',encoding='utf-8')
+        return []
+    functional=ces_code_review.for_run(c,run)
     grouped={};unmapped=[]
     for row in kept:
         ident=client.commit(row["sha"]);author=ident["author_login"]
@@ -215,7 +254,6 @@ def daily_reports(c,run,client,origins,execute):
     for x in w.load(run/"issue-results.json"):
         for fid in by_title.get(x["title"],{}).get("finding_ids",[]):issues[fid]=x.get("url")
     records=[]
-    if not grouped and not kept:grouped['_repository']=[]
     for author,commits in sorted(grouped.items()):
         own=[]
         for f in checked["checked_findings"]:
@@ -235,28 +273,26 @@ def daily_reports(c,run,client,origins,execute):
         if dest.exists():
             record=w.load(dest);w.need(record["core_sha256"]==digest(record["core"]),"DAILY_RECORD_HASH_MISMATCH")
         else:
-            repository_status=author=='_repository'
-            lines=[f"# 仓库日报 · {day} · "+('仓库状态' if repository_status else author),"",f"仓库：{c['github']['repository']}",f"统计截至：{data['end']}",
-                   '本轮无有效工作提交；保存仓库状态，不创建个人工作报告提醒。' if repository_status else f"本日报收件人：{author}。按 GitHub commit author 映射分组；author 与 committer 分别保留，不推断个人绩效。","",
-                   f"## 有效提交：{len(commits)} 条",""]
-            for row in commits:
-                lines.append(f"- [{row['sha'][:12]}](https://github.com/{c['github']['repository']}/commit/{row['sha']}) {safe(row['subject'])}")
+            lines=[f"# 仓库日报 · {day} · {author}","",f"仓库：{c['github']['repository']}",f"统计截至：{data['end']}"]
             import ces_lifecycle
             if functional:
                 lines+=['','## 代码功能与优化分析','']
                 content=ces_code_review.feature_lines(c,functional,{x['sha'] for x in commits})
                 lines+=content or ['本账号提交尚无已完成的功能分析；覆盖缺口见附录，不以构建结果替代。']
             else:
-                lines+=["","## 代码变化与分析","",('本轮无有效工作提交，保存仓库状态。' if repository_status else safe(review["summary"]))]
+                lines+=["","## 代码变化与分析","",safe(review["summary"])]
             if own:lines+=["","## 具体问题与建议",""]
             for f in own:
                 lines += [f"### [{f['severity']}] {safe(f['title'])}","",safe(f["reasoning"]),"",safe(f["impact"]),"","建议："+safe(f["recommendation"])]
                 if f.get("issue_url"):lines+=["","Issue："+f["issue_url"]]
             if preflight and preflight['build']['status']!='passed':
-                lines+=['','## 构建异常','']+ces_lifecycle.build_lines(c,run)
+                lines+=['','构建未通过。实际目标与执行结果见附录。']
             lines+=['','<details>','<summary>构建、来源、覆盖与追踪附录</summary>','',
                     '- 审阅来源提交：'+review['head']+'；来源模式：'+review['source_mode']+'。']
             lines+=ces_lifecycle.build_lines(c,run)
+            lines+=['','### 有效提交','']
+            for row in commits:
+                lines.append(f"- [{row['sha'][:12]}](https://github.com/{c['github']['repository']}/commit/{row['sha']}) {safe(row['subject'])}")
             if functional:
                 receipt=functional['receipt']
                 lines+=['- 分批代码阅读：已审阅 '+str(receipt['reviewed_units'])+'；待审阅 '+str(receipt['deferred_units'])+'；来源缺口 '+str(len(receipt['source_gaps']))+'。']
@@ -269,7 +305,7 @@ def daily_reports(c,run,client,origins,execute):
             core=dict(**semantic,id=record_id,generated_at=datetime.now(timezone.utc).isoformat(),period_start=data["start"],period_end=data["end"],
                       markdown=markdown,source_review_packet_sha256=checked["packet_sha256"],unmapped_commit_count=len(unmapped))
             record=dict(schema="ces.daily_report_record.v1",core=core,core_sha256=digest(core),publication=None)
-        if execute and author!='_repository':
+        if execute:
             record["publication"]=client.publish(f"daily:{c['github']['repository_id']}:{day}:{author}",record_id,
                                                  f"[CES 日报] {day} · {author}",record["core"]["markdown"],[author])
         w.save(dest,record);records.append(dict(path=str(dest),**record))
@@ -289,8 +325,11 @@ def weekly_report(c,client,execute):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("command",choices=["attribute","quality","daily","weekly","run"]);p.add_argument("--config",required=True);p.add_argument("--run");p.add_argument("--execute",action="store_true")
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("command",choices=["attribute","quality","daily","status","weekly","run"]);p.add_argument("--config",required=True);p.add_argument("--run");p.add_argument("--execute",action="store_true");p.add_argument("--cutoff")
     a=p.parse_args();c=w.config(a.config)
+    if a.command=='status':
+        print(json.dumps(daily_status(c,a.cutoff),ensure_ascii=False));return
+    w.need(a.cutoff is None,'CUTOFF_ONLY_SUPPORTED_FOR_STATUS')
     w.need(c.get("notifications",{}).get("channel")=="github_mentions","NOTIFICATION_CHANNEL_NOT_CONFIGURED")
     client=Client(c);output={}
     if c.get('issue_tracking',{}).get('enabled'):
@@ -309,6 +348,8 @@ def main():
         else:origins=w.load(run/"attribution.json")["findings"]
         if a.command in ("daily","run"):
             rows=daily_reports(c,run,client,origins,a.execute);output["daily"]=[dict(recipient=x["core"]["recipient"],publication=x["publication"]) for x in rows]
+            status_receipt=w.load(run/'daily-report-records.json').get('status_receipt')
+            if status_receipt:output['status_receipt']=status_receipt
     if a.command in ("weekly","run"):
         weekly=weekly_report(c,client,a.execute);output["weekly"]=weekly["publication"];output["weekly_recipients"]=client.maintainers()
         if a.run:

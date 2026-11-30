@@ -21,9 +21,10 @@
 - Codex审阅真实代码与必要上下文，写当前证据绑定的review-draft.json。
 - complete --config <profile> --run <run>：CodeValidate后生成分析报告及日活动。
 - report daily --config <profile> --run <run> [--execute]：按实际GitHub作者归档和通知。
+- report status --config <profile> [--cutoff <ISO-8601 时间>] 审计截至指定时刻的当日提交，零提交时在 `<output_root>/report-receipts/daily/` 保存回执。启用前置构建的 profile 复用并验证当前 preflight。发现有效提交时返回待审阅列表。
 - report weekly|monthly|yearly --config <profile> [--as-of YYYY-MM-DD] [--analysis <synthesis.json>] [--execute]。
 底层归档汇总器按周→日报、月→周报、年→月总结读取。skill的完整周总结会查阅本周所有日报，月总结会同时查阅当月日报与周报，年报告会同时查阅当年周报与月报。Codex对报告缺口、风险和重要变更做有范围的补充代码分析，并将其证据独立保存后引用到总结；不重复审阅全部历史代码。汇总器不重新分析业务源码；启用审计排除时会有范围地核对Git提交和托管manifest，其职责为证据汇总和审计排除核验。
-缺少下级记录时停止或标记缺口，缺日报不表示没有工作。AI综合判断用ces.period_synthesis.v1绑定input_binding_sha256；结构化汇总与来源绑定的分析结论分别记录。
+周期汇总读取下级报告及日报状态回执，区分无有效提交和缺少证据的日期。AI 综合分析用 `ces.period_synthesis.v1` 绑定 `input_binding_sha256`。结构汇总或空综合仅保存外部预览，历史报告继续保留。
 
 按账号发布的日报也包含本轮整体审阅说明、来源提交和run内绑定的实际构建结果，参与快照去重。启用分析前构建却缺少本轮回执，或回执来源与审阅提交不一致时，停止发布；每轮仅使用与其来源匹配的构建回执。当天无新增业务源码时如实记录，仅对具备证据的问题登记Finding。profile的base_ref为审阅默认值，完整日范围由skill根据本轮实际提交确定并核验。
 
@@ -55,7 +56,8 @@ GitHub指派人数超限时明确停止，需配置团队提及或拆分，不�
 knowledge prepare --config <profile>：选择已跟踪HEAD来源，记录内容哈希及变更来源，缓存到配置的数据目录。累计读取成功写入仓库的知识版本，跨批次比较来源；knowledge_inventory列出受所选源码变化影响的旧章节及历史缺口。只比较显式选择的当前来源，未选章节不因此被认定仍有效。新版本逐章保存实际引用来源；旧版本仅按原批次保守提示，不改写原归档。
 Codex阅读来源与旧知识，输出ces.knowledge_draft.v1章节。每章包含Markdown、来源路径、行范围和精确引用。区分源码观察、用户确认、推断和待验证。
 knowledge publish --config <profile> --input <input> --draft <draft> [--execute]：核对HEAD、绑定、引用和现有文档哈希；冲突则停止，不覆盖成员的编辑。
-knowledge status显示仓库成品与外部缓存。后续只复核受影响章节。该入口与旧KnowledgeSave双签名Host保持独立的授权和验收边界。
+knowledge status 显示仓库成品与外部缓存。使用 `knowledge impact --config <profile> --base <revision>` 将来源基线到当前 HEAD 的路径变化映射到历史章节引用，并列出无来源记录的变更路径。结合代码和 `coverage.md` 选取实际来源。
+知识准备和引用校验复用 `review.encoding_overrides`，可对显式登记的旧编码源文件做精确引用。
 手动“仓库知识扩展”会按模块/主题/预算分批补齐未覆盖知识，维护仓库knowledge/coverage.md及下次待办；“继续仓库知识扩展”可接续。详见 [手动扩展规则](../references/knowledge-expansion.md)。knowledge prepare可加--sources-file <外部JSON路径数组>，每批1–64个已跟踪来源，不改profile默认列表。累计覆盖以章节和coverage记录为准，current.json仅是最近一批；该模式不加入日报/周报定时任务。
 documents --config <profile> [--execute]：导出验证过的报告成品和README索引。
 
