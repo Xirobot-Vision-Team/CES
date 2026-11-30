@@ -41,5 +41,20 @@ class KnowledgeSelectionTests(unittest.TestCase):
     def test_untracked_source_refused(self):
         with patch.object(k.w,'git',return_value=''):
             with self.assertRaisesRegex(RuntimeError,'NOT_TRACKED'):k.tracked_source(self.c,'src/a.cpp','a'*40)
+    def test_path_encoding_override_reads_immutable_blob(self):
+        path='src/options.ini'
+        self.c['review']=dict(encoding_overrides={path:'gb18030'})
+        with patch('ces_code_review.read_blob',return_value='名称=点云\r\n'.encode('gb18030')) as read:
+            self.assertEqual(k.tracked_source(self.c,path,'a'*40),'名称=点云')
+        read.assert_called_once_with(self.c,'a'*40,path)
+    def test_impact_finds_chapters_outside_default_batch(self):
+        history=dict(chapters={'geometry.md':dict(sources={'src/geometry.cpp':'hash'},
+                                                binding_kind='chapter_citations',snapshot_id='version')},
+                     sources={'src/geometry.cpp':'hash'},warnings=[])
+        with patch.object(k.inventory,'load',return_value=history),patch.object(k.w,'git',
+                side_effect=['a'*40,'b'*40,'src/geometry.cpp\0src/new.cpp\0','b'*40]):
+            result=k.impact(self.c,'base')
+        self.assertEqual(result['affected_chapters'][0]['changed_sources'],['src/geometry.cpp'])
+        self.assertEqual(result['changed_paths_without_known_source'],['src/new.cpp'])
 
 if __name__=='__main__':unittest.main(verbosity=2)

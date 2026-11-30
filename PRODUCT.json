@@ -1,6 +1,6 @@
 {
   "name": "CES Engineering Suite",
-  "operator_version": "1.9.0",
+  "operator_version": "1.10.0",
   "core_protocol_version": "1.0.0",
   "entry": "ces-product.cmd",
   "pillars": [
@@ -21,12 +21,13 @@
   "test_ownership": "explicit versioned function/feature-to-case developer mappings; run-bound snapshots and matched failure CC; no blame inference",
   "knowledge_expansion": "manual scoped batches, source-bound chapters and repository coverage/backlog",
   "readme_maintenance": "persistent source-bound repository overviews and cumulative project interface catalogs; stable section merges; optional authorized creation; human bytes preserved",
-  "daily_report_evidence": "run-bound source review and actual build in archive and published Markdown",
+  "daily_report_evidence": "source-bound functional reports and external receipts for zero-effective-commit runs",
   "work_audit": "exclude verified CES managed-document publications; preserve human and mixed work",
   "license": "Apache-2.0",
   "public_source_preparation": "privacy-checked projection, read-only CI, external project profiles, legacy bytes retained",
   "release_status": "maintenance_release",
   "legacy_cleanup": "explicit retired-file and reviewed-modification ledger; historical baseline unchanged",
-  "knowledge_inventory": "cumulative written source observations and chapter-specific citation bindings; selected-source stale projection",
-  "submodules": "opt-in allowlisted parent-pinned source chains, review expansion and parent-only document ownership"
+  "knowledge_inventory": "cumulative citation bindings, changed-path impact, selected-source stale projection and per-path decoding",
+  "submodules": "opt-in allowlisted parent-pinned source chains, review expansion and parent-only document ownership",
+  "period_reports": "receipt-aware coverage and input-bound substantive synthesis for publication"
 }

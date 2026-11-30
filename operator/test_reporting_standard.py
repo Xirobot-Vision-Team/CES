@@ -40,5 +40,16 @@ class ReportingStandardTests(unittest.TestCase):
         before=Path(result['path']).read_bytes();again,observed=self.render()
         self.assertEqual(result['id'],again['id']);self.assertEqual(observed,legacy)
         self.assertEqual(Path(result['path']).read_bytes(),before)
+    def test_structural_and_empty_synthesis_stay_outside_published_archives(self):
+        analysis=dict(schema='ces.period_synthesis.v1',input_binding_sha256='b'*64,
+                      achievements=[],risks=[],next_steps=[],knowledge_updates=[])
+        w.save(self.analysis,analysis)
+        with patch.object(periods,'load_inputs',return_value=self.context),patch('ces_reports.Client') as client:
+            for path, status in ((None,'period_synthesis_required'),(self.analysis,'no_report_content')):
+                result=periods.build(self.c,'weekly','2026-01-11',execute=True,analysis_path=path)
+                self.assertEqual(result['status'],status)
+                self.assertTrue(Path(result['path']).is_file())
+            client.assert_not_called()
+        self.assertFalse((Path(self.tmp.name)/'reports').exists())
 
 if __name__=='__main__':unittest.main()

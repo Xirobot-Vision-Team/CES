@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0 — Report quality and knowledge follow-up
+
+- Save zero-effective-commit daily runs as external status receipts. Period inputs use these receipts to distinguish observed quiet days from evidence gaps.
+- Put functional conclusions first in daily reports. Keep counts and build details in the appendix. Require a nonempty, input-bound synthesis for period publication and omit empty sections.
+- Add knowledge impact review for changed and newly encountered paths. Use configured source encodings for knowledge citations and keep chapter-level evidence across batches.
+
 ## Unreleased
 
 - Create a new GitHub test-report Issue per execution receipt, including each registered interface, instead of appending later executions to an older report. Preserve same-execution snapshot deduplication, response-loss reconciliation and multipart delivery.
