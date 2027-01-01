@@ -1,6 +1,6 @@
 # Direct optional compatibility dependencies validated in CI.
 # Native PowerShell7 is separate and cannot be installed via pip.
-cryptography==50.0.2
+cryptography==51.0.1
 jsonschema==4.26.0
 asn1crypto==1.5.1
 lxml==6.1.3
